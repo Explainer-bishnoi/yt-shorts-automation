@@ -187,13 +187,14 @@ def run_comic_job(
     )
     theme = ultimate_comics_render.VISUAL_PRESETS.get(visual_preset, ultimate_comics_render.VISUAL_PRESETS["crimson_clash"])
     borders = theme["borders"]
-    # MANDATORY RULE: Always use the Aura BGM track at 20% relative to speech in every Short
+    # MANDATORY RULE: Always use assets/sfx/aura-bgm.mp3 at 20% relative to speech in every Short
     bgm_mood = "aura_bgm"
     aura_file = next(
         (
-            ROOT / "assets" / "sfx" / f"aura_bgm{ext}"
+            ROOT / "assets" / "sfx" / f"{stem}{ext}"
+            for stem in ("aura-bgm", "aura_bgm")
             for ext in (".mp3", ".m4a", ".wav")
-            if (ROOT / "assets" / "sfx" / f"aura_bgm{ext}").exists()
+            if (ROOT / "assets" / "sfx" / f"{stem}{ext}").exists()
         ),
         None,
     )
@@ -411,6 +412,7 @@ def run_comic_job(
             "path": bgm_path,
             "gain": bgm_gain_20,
             "duck_gain": bgm_gain_20,
+            "exact_level": True,
         },
     }
 

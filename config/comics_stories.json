@@ -8,6 +8,7 @@
   "default_voice": "af_heart",
   "default_voice_speed": 1.2,
   "default_bgm_mood": "aura_bgm",
+  "default_bgm_file": "assets/sfx/aura-bgm.mp3",
   "default_bgm_source_url": "https://youtu.be/1vBuxuNPXwI",
   "default_bgm_gain": 0.24,
   "default_bgm_duck_gain": 0.24,

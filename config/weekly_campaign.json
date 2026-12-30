@@ -14,6 +14,7 @@
   "end_cta_style": "subscribe",
   "disable_loop": true,
   "default_bgm_mood": "aura_bgm",
+  "aura_bgm_file": "assets/sfx/aura-bgm.mp3",
   "aura_bgm_source_url": "https://youtu.be/1vBuxuNPXwI",
   "bgm_relative_level": 0.20,
   "pillar_rotation": true,

@@ -405,6 +405,14 @@ def ensure_comic_sfx() -> dict[str, str]:
     }
     out = {}
     for name, fn in builders.items():
+        if name == "aura_bgm":
+            real_aura = next(
+                (SFX_DIR / f"{stem}{ext}" for stem in ("aura-bgm", "aura_bgm") for ext in (".mp3", ".m4a") if (SFX_DIR / f"{stem}{ext}").exists()),
+                None,
+            )
+            if real_aura is not None:
+                out[name] = str(real_aura)
+                continue
         p = SFX_DIR / f"{name}.wav"
         if not p.exists():
             sf.write(str(p), fn(), SR)

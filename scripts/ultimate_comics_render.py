@@ -691,21 +691,29 @@ def _build_master_audio(storyboard: dict[str, Any], total_dur: float, work_dir: 
     bgm_path = Path(music_spec["path"]) if music_spec.get("path") else None
     pre_norm = work_dir / "pre_norm.wav"
     if bgm_path and bgm_path.exists():
-        m_gain = max(0.18, min(0.65, float(music_spec.get("gain", 0.42))))
-        m_duck_w = max(0.25, min(0.85, float(music_spec.get("duck_gain", 0.22)) / max(0.01, m_gain) * 0.72))
-        mix_fc = (
-            f"[0:a]asplit=2[voice][sc];"
-            f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,aloop=loop=-1:size=2400000,"
-            f"atrim=0:{total_dur:.4f},afade=t=in:st=0:d=0.5,afade=t=out:st={max(0.0, total_dur - 1.0):.3f}:d=1.0,volume={m_gain:.3f}[music];"
-            f"[music][sc]sidechaincompress=threshold=0.025:ratio=6:attack=60:release=350[ducked];"
-            f"[voice][ducked][2:a]amix=inputs=3:weights=1.0 {m_duck_w:.3f} 0.78:normalize=0[out]"
-        )
+        m_gain = max(0.05, min(0.65, float(music_spec.get("gain", 0.236))))
+        if music_spec.get("exact_level"):
+            mix_fc = (
+                f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,aloop=loop=-1:size=4800000,"
+                f"atrim=0:{total_dur:.4f},afade=t=in:st=0:d=0.35,afade=t=out:st={max(0.0, total_dur - 0.8):.3f}:d=0.8,"
+                f"volume={m_gain:.3f}[music];"
+                f"[0:a][music][2:a]amix=inputs=3:weights=1.0 1.0 0.78:normalize=0[out]"
+            )
+        else:
+            m_duck_w = max(0.25, min(0.85, float(music_spec.get("duck_gain", 0.22)) / max(0.01, m_gain) * 0.72))
+            mix_fc = (
+                f"[0:a]asplit=2[voice][sc];"
+                f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,aloop=loop=-1:size=4800000,"
+                f"atrim=0:{total_dur:.4f},afade=t=in:st=0:d=0.5,afade=t=out:st={max(0.0, total_dur - 1.0):.3f}:d=1.0,volume={m_gain:.3f}[music];"
+                f"[music][sc]sidechaincompress=threshold=0.025:ratio=6:attack=60:release=350[ducked];"
+                f"[voice][ducked][2:a]amix=inputs=3:weights=1.0 {m_duck_w:.3f} 0.78:normalize=0[out]"
+            )
         _run([
             "ffmpeg", "-y", "-v", "error",
             "-i", str(voice_bus), "-i", str(bgm_path), "-i", str(sfx_bus),
             "-filter_complex", mix_fc,
             "-map", "[out]", "-ar", "48000", "-ac", "2", str(pre_norm)
-        ], desc="sidechain mix")
+        ], desc="audio mix with bgm")
     else:
         _run([
             "ffmpeg", "-y", "-v", "error",

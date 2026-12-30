@@ -23,7 +23,7 @@ This repository runs the **Weekly Ultimate Comics Shorts** YouTube Shorts automa
   - **Duration:** **20–30 seconds total** (~55–82 spoken words at `af_heart` 1.2x speed). Zero filler — hook in the first 1.5s, maximize retention (aim for 90%+ average percentage viewed).
   - **Editing Style:** Chopped, fast-paced cuts (`0.9–1.35s` beats), punchy dynamic zooms/pans/flashes, wrapped karaoke captions with zero dead air.
   - **Ending CTA (NO Loop):** Always say **"Subscribe"** at the end (e.g., *"Subscribe for daily Marvel madness!"*). Do **NOT** try to write or edit a seamless loop back to the opening hook.
-  - **Audio / BGM (MANDATORY EVERY TIME):** Always use the Aura song **`aura eyes remastered` by BRUTAL** (`https://youtu.be/1vBuxuNPXwI`, stored as `assets/sfx/aura_bgm.mp3`/`.m4a`/`.wav`) at **20% audio level relative to speech** (`bgm_relative_to_speech: 0.20`, forced unconditionally in `scripts/comics_pipeline.py`).
+  - **Audio / BGM (MANDATORY EVERY TIME):** Always use **`assets/sfx/aura-bgm.mp3`** (`aura eyes remastered` by BRUTAL, `https://youtu.be/1vBuxuNPXwI`) at **exact 20% audio level relative to speech** (`bgm_relative_to_speech: 0.20`, `exact_level: true`, forced unconditionally in `scripts/comics_pipeline.py`). Do NOT substitute any other music track or re-add the synthetic `aura_bgm.wav`.
 - **Unattended Prompt Overrides (Auto-Applied):** `AGENTS.md` loads automatically in every remote conversation, so even if a scheduled automation prompt still contains legacy wording (e.g., `--voice am_heart`, `slots_per_day: 2/3`, loop ending, or raw `git add/commit/push`), agents MUST always:
   - Use `--voice af_heart` (also auto-mapped by `scripts/tts_kokoro.py`).
   - Sync ledgers via `bash scripts/sync_ledger.sh`.
