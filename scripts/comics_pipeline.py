@@ -187,11 +187,20 @@ def run_comic_job(
     )
     theme = ultimate_comics_render.VISUAL_PRESETS.get(visual_preset, ultimate_comics_render.VISUAL_PRESETS["crimson_clash"])
     borders = theme["borders"]
-    bgm_mood = str(story.get("bgm_mood") or cfg.get("default_bgm_mood", "aura_bgm"))
-    bgm_path = sfx.get(bgm_mood) or sfx.get("aura_bgm") or sfx.get("comic_bgm") or sfx["tension_bed"]
+    # MANDATORY RULE: Always use the Aura BGM track at 20% relative to speech in every Short
+    bgm_mood = "aura_bgm"
+    aura_file = next(
+        (
+            ROOT / "assets" / "sfx" / f"aura_bgm{ext}"
+            for ext in (".mp3", ".m4a", ".wav")
+            if (ROOT / "assets" / "sfx" / f"aura_bgm{ext}").exists()
+        ),
+        None,
+    )
+    bgm_path = str(aura_file) if aura_file else (sfx.get("aura_bgm") or sfx.get("comic_bgm") or sfx["tension_bed"])
     tts_gain = 1.18
-    bgm_rel_ratio = float(story.get("bgm_relative_to_speech", cfg.get("default_bgm_relative_to_speech", 0.15)))
-    bgm_gain_15 = round(tts_gain * bgm_rel_ratio, 3)
+    bgm_rel_ratio = 0.20
+    bgm_gain_20 = round(tts_gain * bgm_rel_ratio, 3)
 
     print("[2/8] Generating Kokoro narration & word timestamps...", flush=True)
     default_voice = cfg.get("default_voice", "af_heart")
@@ -400,8 +409,8 @@ def run_comic_job(
         "sfx_events": sfx_events,
         "music": {
             "path": bgm_path,
-            "gain": float(story.get("bgm_gain", bgm_gain_15)),
-            "duck_gain": float(story.get("bgm_duck_gain", bgm_gain_15)),
+            "gain": bgm_gain_20,
+            "duck_gain": bgm_gain_20,
         },
     }
 
