@@ -14,12 +14,14 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import comics_panels
 import comics_render
 import comics_sfx
+import duplicate_guard
 import packaging
 import qa_check
 import sfx_gen
 import transcribe_words
 import tts_kokoro
 import ultimate_comics_render
+import weekly_campaign
 import youtube_upload
 
 STORIES_CONFIG = ROOT / "config" / "comics_stories.json"
@@ -146,6 +148,18 @@ def run_comic_job(
 ) -> dict[str, Any]:
     cfg = json.loads(STORIES_CONFIG.read_text(encoding="utf-8")) if STORIES_CONFIG.exists() else {}
     story = _pick_story(story_id, universe, custom_json)
+    script_hash = duplicate_guard.compute_script_hash(story)
+    dup_check = duplicate_guard.check_duplicate(
+        story_id=story["id"],
+        title=story.get("title"),
+        script_hash=script_hash,
+        check_youtube=False,
+    )
+    if dup_check["is_duplicate"]:
+        msg = "; ".join(dup_check["reasons"])
+        if not skip_upload:
+            raise duplicate_guard.DuplicateUploadError(f"DUPLICATE UPLOAD BLOCKED before render: {msg}")
+        print(f"WARN: Rendering already-used story '{story['id']}' (--skip-upload): {msg}", file=sys.stderr, flush=True)
     base_job_id = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + story["id"]
     job_id = base_job_id
     suffix = 1
@@ -431,8 +445,14 @@ def run_comic_job(
             upload_result = {"status": "blocked_by_qc", "qc_json": str(qc_json)}
             upload_exc = RuntimeError(f"Upload blocked by automated QC failures (see {qc_json}).")
         else:
-            print("[7/8] Uploading Comic Short to YouTube...", flush=True)
+            print("[7/8] Running anti-duplicate check & uploading Comic Short to YouTube...", flush=True)
             try:
+                duplicate_guard.assert_not_duplicate(
+                    story_id=story["id"],
+                    title=title,
+                    script_hash=script_hash,
+                    check_youtube=True,
+                )
                 upload_result = youtube_upload.upload_short(
                     out_mp4,
                     title=title,
@@ -448,6 +468,8 @@ def run_comic_job(
                     story["id"],
                     panel_data.get("video_ids", []),
                     {"job_id": job_id, "story_id": story["id"], "out_mp4": str(out_mp4)},
+                    title=title,
+                    script_hash=script_hash,
                 )
             except Exception as exc:
                 upload_exc = exc
@@ -486,6 +508,7 @@ def run_comic_job(
         "qc_status": qc_report["overall_status"],
         "storyboard": str(sb_path),
         "title": title,
+        "script_hash": script_hash,
         "description": description,
         "tags": tags,
         "packaging": pkg,
@@ -496,6 +519,11 @@ def run_comic_job(
         "cleanup": cleanup_result,
     }
     _atomic_write_json(meta_out, summary)
+    if upload_result.get("status") == "uploaded":
+        try:
+            weekly_campaign.record_upload(weekly_campaign.load_campaign(), meta_out)
+        except Exception as rec_exc:
+            print(f"WARN: Auto-record to weekly_campaign.json failed: {rec_exc}", file=sys.stderr, flush=True)
     print(json.dumps(summary, indent=2))
     if upload_exc is not None:
         raise RuntimeError(f"YouTube upload failed (metadata saved to {meta_out}): {upload_exc}") from upload_exc
@@ -520,13 +548,16 @@ def upload_from_meta(
     if meta.get("upload", {}).get("status") == "uploaded":
         raise RuntimeError(f"Short already uploaded for {mp.name}: {meta['upload'].get('shorts_url')}")
 
+    title = meta["title"]
+    script_hash = meta.get("script_hash") or duplicate_guard.compute_script_hash(meta)
+
     if not force:
-        dup = _story_already_in_campaign(meta["story_id"])
-        if dup is not None:
-            raise RuntimeError(
-                f"Story '{meta['story_id']}' is already recorded in weekly_campaign.json "
-                f"({dup.get('shorts_url')}). Refusing duplicate upload (pass --force to override)."
-            )
+        duplicate_guard.assert_not_duplicate(
+            story_id=meta["story_id"],
+            title=title,
+            script_hash=script_hash,
+            check_youtube=True,
+        )
         qc_status = str(meta.get("qc_status") or "").lower()
         qc_report_path = Path(meta["qc_report"]) if meta.get("qc_report") else None
         if not qc_status and qc_report_path and qc_report_path.exists():
@@ -550,7 +581,6 @@ def upload_from_meta(
     qa_png = Path(meta["qa_grid"]) if meta.get("qa_grid") else None
     work_dir = ROOT / "work" / meta["job_id"]
 
-    title = meta["title"]
     description = meta.get("description") or f"{meta.get('issue', '')}\n\n{meta.get('pinned_comment', '')}".strip()
     tags = meta.get("tags") or ["shorts", "comics", "marvel", "dccomics", "viral"]
 
@@ -571,6 +601,8 @@ def upload_from_meta(
         meta["story_id"],
         meta.get("video_ids", []),
         {"job_id": meta["job_id"], "story_id": meta["story_id"], "out_mp4": str(out_mp4)},
+        title=title,
+        script_hash=script_hash,
     )
 
     print("[2/2] Deleting used intermediate files after YouTube upload...", flush=True)
@@ -582,9 +614,14 @@ def upload_from_meta(
         delete_output=delete_output,
     )
 
+    meta["script_hash"] = script_hash
     meta["upload"] = upload_result
     meta["cleanup"] = cleanup_result
     _atomic_write_json(mp, meta)
+    try:
+        weekly_campaign.record_upload(weekly_campaign.load_campaign(), mp)
+    except Exception as rec_exc:
+        print(f"WARN: Auto-record to weekly_campaign.json failed: {rec_exc}", file=sys.stderr, flush=True)
     print(json.dumps(meta, indent=2))
     return meta
 

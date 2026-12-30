@@ -228,12 +228,27 @@ def pick_next_story(cfg: dict[str, Any]) -> dict[str, Any]:
         return {"status": "complete", "reason": reason, "uploaded": len(cfg.get("runs", []))}
 
     used = set()
-    if HISTORY_PATH.exists():
-        hist = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
-        used.update(hist.get("used_story_ids", []))
-    for r in cfg.get("runs", []):
-        if r.get("story_id"):
-            used.add(r["story_id"])
+    used_titles: set[str] = set()
+    used_hashes: set[str] = set()
+    try:
+        import sys as _sys
+        _sys.path.insert(0, str(ROOT / "scripts"))
+        import duplicate_guard
+
+        known = duplicate_guard._collect_known_uploads()
+        used.update(known["story_ids"].keys())
+        used_titles.update(known["titles"].keys())
+        used_hashes.update(known["script_hashes"].keys())
+    except Exception:
+        if HISTORY_PATH.exists():
+            hist = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+            used.update(hist.get("used_story_ids", []))
+        for r in cfg.get("runs", []):
+            if r.get("story_id"):
+                used.add(r["story_id"])
+        for r in cfg.get("duplicate_runs", []):
+            if r.get("story_id"):
+                used.add(r["story_id"])
 
     runs = cfg.get("runs", [])
     marvel_only = bool(cfg.get("marvel_only", False))
@@ -250,7 +265,25 @@ def pick_next_story(cfg: dict[str, Any]) -> dict[str, Any]:
 
     all_stories = _load_all_stories()
     stories_by_id = {s["id"]: s for _, s in all_stories}
-    candidates = [(path, s) for path, s in all_stories if s.get("id") not in used]
+    try:
+        import sys as _sys
+        _sys.path.insert(0, str(ROOT / "scripts"))
+        import duplicate_guard
+
+        def _is_used_candidate(s: dict[str, Any]) -> bool:
+            if s.get("id") in used:
+                return True
+            nt = duplicate_guard.normalize_text(str(s.get("title", "")))
+            if nt and nt in used_titles:
+                return True
+            sh = duplicate_guard.compute_script_hash(s)
+            if sh and sh in used_hashes:
+                return True
+            return False
+
+        candidates = [(path, s) for path, s in all_stories if not _is_used_candidate(s)]
+    except Exception:
+        candidates = [(path, s) for path, s in all_stories if s.get("id") not in used]
 
     if marvel_only:
         candidates = [(p, s) for p, s in candidates if str(s.get("universe", "")).lower() == "marvel"]
@@ -385,11 +418,23 @@ def record_upload(cfg: dict[str, Any], meta_path: Path) -> dict[str, Any]:
     probe.setdefault("tags", meta.get("tags", []))
     matched_topic = focus.get("name") if (focus.get("keywords") and _matches_topic_focus(probe, focus)) else None
 
+    script_hash = meta.get("script_hash")
+    if not script_hash:
+        try:
+            import sys as _sys
+            _sys.path.insert(0, str(ROOT / "scripts"))
+            import duplicate_guard
+            script_hash = duplicate_guard.compute_script_hash(probe if probe.get("script") else meta)
+        except Exception:
+            script_hash = None
+
     entry = {
         "job_id": job_id,
         "story_id": meta["story_id"],
         "universe": meta.get("universe"),
         "issue": meta.get("issue"),
+        "title": meta.get("title") or probe.get("title"),
+        "script_hash": script_hash,
         "pillar": meta.get("pillar") or _classify_pillar(probe),
         "canon_type": meta.get("canon_type") or probe.get("canon_type"),
         "visual_preset": meta.get("visual_preset") or probe.get("visual_preset"),
@@ -401,6 +446,13 @@ def record_upload(cfg: dict[str, Any], meta_path: Path) -> dict[str, Any]:
     }
     runs.append(entry)
     save_campaign(cfg)
+    try:
+        import sys as _sys
+        _sys.path.insert(0, str(ROOT / "scripts"))
+        import duplicate_guard
+        duplicate_guard.sync_ledger_and_log()
+    except Exception:
+        pass
     active, reason = is_active(cfg)
     return {"recorded": entry, "active": active, "status": reason}
 
@@ -409,12 +461,18 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--pick-next", action="store_true")
+    parser.add_argument("--upcoming", type=int, default=0, help="Print next N upcoming stories")
     parser.add_argument("--record-upload", help="Path to uploaded *_meta.json")
     args = parser.parse_args()
 
     cfg = load_campaign()
     if args.pick_next:
         print(json.dumps(pick_next_story(cfg), indent=2))
+    elif args.upcoming > 0:
+        import sys as _sys
+        _sys.path.insert(0, str(ROOT / "scripts"))
+        import duplicate_guard
+        print(json.dumps(duplicate_guard.compute_upcoming_queue(limit=args.upcoming), indent=2))
     elif args.record_upload:
         print(json.dumps(record_upload(cfg, Path(args.record_upload)), indent=2))
     else:

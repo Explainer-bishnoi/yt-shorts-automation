@@ -8,9 +8,15 @@ This repository runs the **Weekly Ultimate Comics Shorts** YouTube Shorts automa
   - `YOUTUBE_TOKEN_JSON` -> `config/token.json`
   - `YOUTUBE_COOKIES_TXT` (optional, recommended for `yt-dlp`) -> `config/cookies.txt`
 - Never commit `config/client_secret.json`, `config/token.json`, `config/cookies.txt`, `output/`, or `work/`.
-- After a successful upload in a remote/cloud run, commit and push ONLY the updated ledger files (`config/weekly_campaign.json` and `config/comics_history.json`) via `bash scripts/sync_ledger.sh` so subsequent scheduled runs do not repeat stories.
+- After a successful upload in a remote/cloud run, commit and push ONLY the updated ledger & log files (`config/weekly_campaign.json`, `config/comics_history.json`, `config/upload_ledger.json`, `config/UPLOAD_LOG.md`) via `bash scripts/sync_ledger.sh` so subsequent scheduled runs do not repeat stories.
 - **Unattended cloud runs require outbound network access** (Turbo mode or `allowed_hosts` covering Ubuntu apt mirrors, `pypi.org`/`files.pythonhosted.org`, `github.com`/`objects.githubusercontent.com`, `huggingface.co`, `www.googleapis.com`/`oauth2.googleapis.com`, and comic/YouTube panel sources).
 - Always use Kokoro voice `af_heart` (there is no `am_heart` voice; `scripts/tts_kokoro.py` automatically maps typos like `am_heart` → `af_heart`).
+- **Strict Anti-Duplicate Protocol (Mandatory):**
+  - Always `git pull --rebase origin main` BEFORE picking a story.
+  - Run `python3 scripts/duplicate_guard.py --check-story <story_id>` before rendering; if exit code is non-zero (`is_duplicate: true`), **DO NOT render or upload** — stop immediately and report the duplicate.
+  - `comics_pipeline.py` enforces `duplicate_guard.assert_not_duplicate(...)` (story ID, normalized title, SHA-256 script hash across all ledgers, plus live YouTube channel check when `youtube.readonly` scope is present) before uploading AND automatically calls `weekly_campaign.record_upload(...)` + `duplicate_guard.sync_ledger_and_log()` immediately after upload.
+  - **NEVER** pass `--force` to `--upload-meta` in unattended runs.
+  - **Verify push succeeded:** `bash scripts/sync_ledger.sh` verifies `HEAD == origin/main`. If pushing fails, clearly report the failure in your final message so the next run does not repeat the same Short.
 - **Unattended Prompt Overrides (Auto-Applied):** `AGENTS.md` loads automatically in every remote conversation, so even if a scheduled automation prompt still contains legacy wording (e.g., `--voice am_heart` or raw `git add/commit/push`), agents MUST always:
   - Use `--voice af_heart` (also auto-mapped by `scripts/tts_kokoro.py`).
   - Sync ledgers via `bash scripts/sync_ledger.sh`.
@@ -20,7 +26,14 @@ This repository runs the **Weekly Ultimate Comics Shorts** YouTube Shorts automa
 ## Key Commands
 - Check campaign progress / pick next story:
   ```bash
+  git pull --rebase origin main
   python3 scripts/weekly_campaign.py --pick-next
+  python3 scripts/duplicate_guard.py --check-story <story_id>
+  ```
+- Inspect uploaded history & upcoming queue:
+  ```bash
+  python3 scripts/weekly_campaign.py --upcoming 10
+  # or read config/UPLOAD_LOG.md / config/upload_ledger.json
   ```
 - Render FIRST with `--skip-upload` (strict QA gate; does NOT mark story used):
   ```bash
@@ -28,9 +41,8 @@ This repository runs the **Weekly Ultimate Comics Shorts** YouTube Shorts automa
   # or for standalone story files:
   python3 scripts/comics_pipeline.py --story-json <story_json_path> --style ultimate --voice af_heart --speed 1.2 --skip-upload
   ```
-- Upload ONLY after QA passes (max 1 Short per run; marks story used on success & guards against duplicates):
+- Upload ONLY after QA passes (max 1 Short per run; auto-records to `weekly_campaign.json`, `comics_history.json`, `upload_ledger.json`, and `UPLOAD_LOG.md`):
   ```bash
   python3 scripts/comics_pipeline.py --upload-meta <output_meta_json_path> --privacy public
-  python3 scripts/weekly_campaign.py --record-upload <output_meta_json_path>
   bash scripts/sync_ledger.sh
   ```

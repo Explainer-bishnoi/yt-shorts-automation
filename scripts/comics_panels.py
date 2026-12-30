@@ -51,7 +51,14 @@ def save_comics_history(data: dict[str, Any]) -> None:
     tmp.replace(HISTORY_PATH)
 
 
-def mark_story_used(story_id: str, video_ids: list[str], job_info: dict[str, Any]) -> None:
+def mark_story_used(
+    story_id: str,
+    video_ids: list[str],
+    job_info: dict[str, Any],
+    *,
+    title: str | None = None,
+    script_hash: str | None = None,
+) -> None:
     hist = load_comics_history()
     s_ids = list(hist.get("used_story_ids", []))
     if story_id and story_id not in s_ids:
@@ -65,6 +72,19 @@ def mark_story_used(story_id: str, video_ids: list[str], job_info: dict[str, Any
             v_ids.append(v)
             v_seen.add(v)
     hist["used_video_ids"] = v_ids[-2000:]
+
+    if title:
+        t_list = list(hist.get("uploaded_titles", []))
+        if title not in t_list:
+            t_list.append(title)
+        hist["uploaded_titles"] = t_list[-2000:]
+
+    if script_hash:
+        h_list = list(hist.get("uploaded_script_hashes", []))
+        if script_hash not in h_list:
+            h_list.append(script_hash)
+        hist["uploaded_script_hashes"] = h_list[-2000:]
+
     jobs = list(hist.get("jobs", []))
     if not any(j.get("job_id") == job_info.get("job_id") for j in jobs):
         jobs.append(job_info)
