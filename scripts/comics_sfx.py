@@ -287,6 +287,109 @@ def make_lore_mystery(dur: float = 16.0) -> np.ndarray:
     return _norm(mix, 0.64)
 
 
+def make_aura_bgm(dur: float = 16.0) -> np.ndarray:
+    """Cool atmospheric dark-phonk / aura edit synth bed (128 BPM, 8-bar seamless loop)."""
+    t = np.linspace(0, dur, int(SR * dur), endpoint=False)
+    bpm = 128.0
+    beat = 60.0 / bpm          # ~0.46875s
+    bar = beat * 4.0           # ~1.875s
+    n_bars = max(1, int(round(dur / bar)))
+
+    # Hypnotic dark minor aura progression: F#m -> D -> Bm -> C#m
+    chords = [
+        (185.00, 220.00, 277.18),  # F#m
+        (146.83, 185.00, 220.00),  # D
+        (123.47, 146.83, 185.00),  # Bm
+        (138.59, 164.81, 207.65),  # C#m
+    ]
+    roots = [46.25, 36.71, 30.87, 34.65]  # Deep sub roots (F#1, D1, B0, C#1)
+
+    pad = np.zeros_like(t)
+    sub = np.zeros_like(t)
+    lead = np.zeros_like(t)
+    drums = np.zeros_like(t)
+
+    for b_idx in range(n_bars):
+        c = chords[b_idx % len(chords)]
+        r = roots[b_idx % len(roots)]
+        s = int(b_idx * bar * SR)
+        e = min(len(t), int((b_idx + 1) * bar * SR))
+        if s >= e:
+            continue
+        lt = t[s:e] - t[s]
+        blen = len(lt)
+
+        # Smooth edge envelope
+        fade = min(int(0.06 * SR), blen // 4)
+        env = np.ones(blen, dtype=np.float64)
+        env[:fade] = np.linspace(0.0, 1.0, fade)
+        env[-fade:] = np.linspace(1.0, 0.0, fade)
+
+        # Lush detuned ethereal aura pad
+        bpad = np.zeros(blen, dtype=np.float64)
+        for freq in c:
+            bpad += (
+                0.38 * np.sin(2 * np.pi * (freq * 0.997) * lt)
+                + 0.38 * np.sin(2 * np.pi * (freq * 1.003) * lt)
+                + 0.18 * np.sin(2 * np.pi * (freq * 2.0) * lt + 0.5)
+            )
+        shimmer = 0.72 + 0.28 * np.sin(2 * np.pi * 0.4 * lt)
+        pad[s:e] += bpad * env * shimmer * 0.24
+
+        # Warm punchy 808-style aura sub-bass with slight saturation
+        bass_wave = np.sin(2 * np.pi * r * lt) + 0.32 * np.sin(2 * np.pi * (r * 2.0) * lt)
+        sub_env = env * (0.85 + 0.15 * np.sin(2 * np.pi * (1.0 / beat) * lt))
+        sub[s:e] += np.tanh(bass_wave * 1.35) * sub_env * 0.36
+
+        # Crisp shimmering cowbell/bell aura melody on 8th notes
+        eighth = beat * 0.5
+        mel_notes = [c[2] * 2.0, c[1] * 2.0, c[0] * 2.0, c[1] * 2.0, c[2] * 2.0, c[0] * 4.0, c[1] * 2.0, c[0] * 2.0]
+        for step_i in range(8):
+            if step_i in (1, 5):
+                continue  # leave breathing room for modern bounce
+            ns = s + int(step_i * eighth * SR)
+            if ns >= e:
+                break
+            nlen = min(int(0.28 * SR), e - ns)
+            nt = np.arange(nlen) / SR
+            nf = mel_notes[step_i % len(mel_notes)]
+            bell = (
+                0.65 * np.sin(2 * np.pi * nf * nt)
+                + 0.25 * np.sin(2 * np.pi * (nf * 2.005) * nt)
+                + 0.10 * np.sin(2 * np.pi * (nf * 3.0) * nt)
+            ) * np.exp(-nt * 9.5)
+            bell *= (1.0 - np.exp(-nt * 180.0))
+            lead[ns:ns + nlen] += bell * 0.20
+
+    # Tight punchy kick + crisp dark trap/phonk hi-hats
+    rng = np.random.default_rng(777)
+    n_beats = int(dur / beat)
+    for bi in range(n_beats):
+        pos = int(bi * beat * SR)
+        if bi % 2 == 0 or bi % 8 == 7:
+            klen = min(int(0.18 * SR), len(t) - pos)
+            kt = np.arange(klen) / SR
+            kf = np.linspace(125, 38, klen)
+            kick = np.sin(2 * np.pi * np.cumsum(kf) / SR) * np.exp(-kt * 16.0)
+            drums[pos:pos + klen] += kick * 0.42
+        # Crisp offbeat closed hi-hat
+        hpos = pos + int((beat * 0.5) * SR)
+        if hpos < len(t):
+            hlen = min(int(0.045 * SR), len(t) - hpos)
+            ht = np.arange(hlen) / SR
+            noise = rng.normal(0, 1, hlen)
+            hat = np.diff(noise, prepend=noise[0]) * np.exp(-ht * 85.0)
+            drums[hpos:hpos + hlen] += hat * 0.14
+
+    mix = pad + sub + lead + drums
+    # Soft limiting for crisp phone-speaker punch without harshness
+    mix = np.tanh(mix * 1.15)
+    fade_e = int(0.05 * SR)
+    mix[:fade_e] *= np.linspace(0, 1, fade_e)
+    mix[-fade_e:] *= np.linspace(1, 0, fade_e)
+    return _norm(mix, 0.72)
+
+
 def ensure_comic_sfx() -> dict[str, str]:
     SFX_DIR.mkdir(parents=True, exist_ok=True)
     builders = {
@@ -298,6 +401,7 @@ def ensure_comic_sfx() -> dict[str, str]:
         "cosmic_tension": make_cosmic_tension,
         "doom_orchestral": make_doom_orchestral,
         "lore_mystery": make_lore_mystery,
+        "aura_bgm": make_aura_bgm,
     }
     out = {}
     for name, fn in builders.items():

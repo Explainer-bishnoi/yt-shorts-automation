@@ -159,13 +159,13 @@ def run_qc(
         else:
             _add_check(checks, "audio_format", "warn", f"Non-standard audio: {ac} {sr}Hz {ch}ch")
 
-    # 2. Duration target (25-40s ideal; warn 40-52s or 15-25s; fail <15s or >65s)
+    # 2. Duration target (20-30s ideal; warn 30.5-36s or 16-20s; fail <15s or >65s)
     if dur < 15.0 or dur > 65.0:
         _add_check(checks, "duration_target", "fail", f"Duration {dur:.2f}s outside Shorts limits (15–65s).")
-    elif 22.0 <= dur <= 42.0:
-        _add_check(checks, "duration_target", "pass", f"Duration {dur:.2f}s (inside 25–40s target zone).")
+    elif 20.0 <= dur <= 30.5:
+        _add_check(checks, "duration_target", "pass", f"Duration {dur:.2f}s (inside 20–30s high-retention target).")
     else:
-        _add_check(checks, "duration_target", "warn", f"Duration {dur:.2f}s outside ideal 25–40s target.")
+        _add_check(checks, "duration_target", "warn", f"Duration {dur:.2f}s outside ideal 20–30s target.")
 
     # 3. Audio loudness & silence gaps
     lufs, tp, silences = _measure_loudness_and_silence(video_path)
@@ -196,7 +196,7 @@ def run_qc(
     cap_status, cap_detail = _check_ass_captions(ass_path, storyboard)
     _add_check(checks, "captions_sync", cap_status, cap_detail)
 
-    # 6. Panel pacing & variety (no identical consecutive shot+crop)
+    # 6. Panel pacing & variety (chopped 0.9-1.5s cuts, no identical consecutive shot+crop)
     if storyboard and storyboard.get("shots"):
         shots = storyboard["shots"]
         max_shot = max(float(s.get("duration", 0.0)) for s in shots)
@@ -205,8 +205,8 @@ def run_qc(
             a, b = shots[i - 1], shots[i]
             if a.get("panel") == b.get("panel") and a.get("focal_crop", "full") == b.get("focal_crop", "full"):
                 same_consec += 1
-        if max_shot > 4.0:
-            _add_check(checks, "visual_pacing", "warn", f"Longest shot is {max_shot:.2f}s (target 1–3s visual changes).")
+        if max_shot > 2.2:
+            _add_check(checks, "visual_pacing", "warn", f"Longest shot is {max_shot:.2f}s (target 0.9–1.5s chopped fast cuts).")
         elif same_consec > 2:
             _add_check(checks, "visual_pacing", "warn", f"{same_consec} consecutive shots repeat identical panel & crop.")
         else:

@@ -7,8 +7,11 @@
   "default_privacy": "public",
   "default_voice": "af_heart",
   "default_voice_speed": 1.2,
-  "default_bgm_gain": 0.42,
-  "default_bgm_duck_gain": 0.22,
+  "default_bgm_mood": "aura_bgm",
+  "default_bgm_gain": 0.18,
+  "default_bgm_duck_gain": 0.18,
+  "default_bgm_relative_to_speech": 0.15,
+  "default_cta_banner_text": "SUBSCRIBE FOR DAILY MARVEL LORE",
   "default_cover_style": "full_bleed",
   "stories": [
     {

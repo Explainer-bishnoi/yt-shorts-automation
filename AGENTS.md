@@ -17,9 +17,17 @@ This repository runs the **Weekly Ultimate Comics Shorts** YouTube Shorts automa
   - `comics_pipeline.py` enforces `duplicate_guard.assert_not_duplicate(...)` (story ID, normalized title, SHA-256 script hash across all ledgers, plus live YouTube channel check when `youtube.readonly` scope is present) before uploading AND automatically calls `weekly_campaign.record_upload(...)` + `duplicate_guard.sync_ledger_and_log()` immediately after upload.
   - **NEVER** pass `--force` to `--upload-meta` in unattended runs.
   - **Verify push succeeded:** `bash scripts/sync_ledger.sh` verifies `HEAD == origin/main`. If pushing fails, clearly report the failure in your final message so the next run does not repeat the same Short.
-- **Unattended Prompt Overrides (Auto-Applied):** `AGENTS.md` loads automatically in every remote conversation, so even if a scheduled automation prompt still contains legacy wording (e.g., `--voice am_heart` or raw `git add/commit/push`), agents MUST always:
+- **Creative & Daily Cadence Overrides (Mandatory — Auto-Applied):**
+  - **Cadence:** **1 Short per day** (strictly 1 upload/day total — even if multiple legacy triggers exist, check `config/weekly_campaign.json` / `config/upload_ledger.json` and SKIP if a Short was already uploaded today in IST).
+  - **Story Discovery (NOT restricted to preset list):** Do NOT stick only to `config/comics_stories.json`. Search the web for the highest-potential, viral/trending Marvel comic moments, shocking panels, Doomsday/Secret Wars lore, or mind-blowing theories to blow up on YouTube Shorts. Write a fresh story JSON in `work/<story_id>.json` following the `config/comics_stories.json` schema (still validate via `python3 scripts/story_validator.py --file work/<story_id>.json` and check duplicates via `python3 scripts/duplicate_guard.py --check-story` / `--check-meta`!). Use `weekly_campaign.py --pick-next` only as a fallback if web research is unavailable.
+  - **Duration:** **20–30 seconds total** (~55–82 spoken words at `af_heart` 1.2x speed). Zero filler — hook in the first 1.5s, maximize retention (aim for 90%+ average percentage viewed).
+  - **Editing Style:** Chopped, fast-paced cuts (`0.9–1.35s` beats), punchy dynamic zooms/pans/flashes, wrapped karaoke captions with zero dead air.
+  - **Ending CTA (NO Loop):** Always say **"Subscribe"** at the end (e.g., *"Subscribe for daily Marvel madness!"*). Do **NOT** try to write or edit a seamless loop back to the opening hook.
+  - **Audio / BGM:** Always use the cool **`aura_bgm`** track at **15% level relative to speech** (`bgm_relative_to_speech: 0.15`, automatically applied by `scripts/comics_pipeline.py`).
+- **Unattended Prompt Overrides (Auto-Applied):** `AGENTS.md` loads automatically in every remote conversation, so even if a scheduled automation prompt still contains legacy wording (e.g., `--voice am_heart`, `slots_per_day: 2/3`, loop ending, or raw `git add/commit/push`), agents MUST always:
   - Use `--voice af_heart` (also auto-mapped by `scripts/tts_kokoro.py`).
   - Sync ledgers via `bash scripts/sync_ledger.sh`.
+  - Follow the **1/day, 20–30s, chopped fast-paced, Aura BGM @ 15%, Subscribe ending (no loop)** rules above.
   - Run `bash env-setup.sh` only if `config/token.json`, `ffmpeg`, or the Kokoro cache is missing (`.agents/environment.json` now uses the documented `"install"` key so fresh cloud VMs auto-run it).
   - Never copy secrets out of env vars or commit `config/token.json`, `config/client_secret.json`, `config/cookies.txt`, `output/`, or `work/`.
 

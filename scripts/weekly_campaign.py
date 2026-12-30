@@ -222,10 +222,46 @@ def _score_candidate(
     return score, pillar, cooldown_hit
 
 
+def _count_uploads_today(cfg: dict[str, Any]) -> int:
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(str(cfg.get("timezone") or "Asia/Kolkata"))
+    except Exception:
+        tz = None
+    now_local = datetime.now(tz) if tz else datetime.now().astimezone()
+    today_str = now_local.strftime("%Y-%m-%d")
+    count = 0
+    for r in cfg.get("runs", []):
+        if r.get("reconciled"):
+            continue
+        raw_ts = str(r.get("uploaded_at") or "").strip()
+        if not raw_ts:
+            continue
+        try:
+            dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+            dt_local = dt.astimezone(tz) if tz else dt.astimezone()
+            if dt_local.strftime("%Y-%m-%d") == today_str:
+                count += 1
+        except Exception:
+            continue
+    return count
+
+
 def pick_next_story(cfg: dict[str, Any]) -> dict[str, Any]:
     active, reason = is_active(cfg)
     if not active:
         return {"status": "complete", "reason": reason, "uploaded": len(cfg.get("runs", []))}
+
+    slots_per_day = int(cfg.get("slots_per_day") or 0)
+    if slots_per_day > 0:
+        today_count = _count_uploads_today(cfg)
+        if today_count >= slots_per_day:
+            return {
+                "status": "daily_limit_reached",
+                "reason": f"Already uploaded {today_count}/{slots_per_day} Short(s) today ({cfg.get('timezone', 'Asia/Kolkata')}).",
+                "uploaded_today": today_count,
+                "slots_per_day": slots_per_day,
+            }
 
     used = set()
     used_titles: set[str] = set()

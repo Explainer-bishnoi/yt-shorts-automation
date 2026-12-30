@@ -12,7 +12,7 @@ STORIES_CONFIG = ROOT / "config" / "comics_stories.json"
 
 VALID_CANON_TYPES = {"confirmed_fact", "comic_canon", "mcu_canon", "theory"}
 VALID_VISUAL_PRESETS = {"crimson_clash", "cosmic_void", "doom_obsidian", "golden_legacy"}
-VALID_BGM_MOODS = {"comic_bgm", "cosmic_tension", "doom_orchestral", "lore_mystery", "tension_bed"}
+VALID_BGM_MOODS = {"aura_bgm", "comic_bgm", "cosmic_tension", "doom_orchestral", "lore_mystery", "tension_bed"}
 
 GENERIC_INTRO_RE = re.compile(
     r"^\s*(?:did you know|have you ever wondered|in this video|today we(?:'re| are)|"
@@ -38,8 +38,8 @@ def estimate_duration_sec(story: dict[str, Any], speed: float = 1.2) -> float:
     full = " ".join(str(sc.get(k, "")).strip() for k in ("hook", "backstory", "climax", "loop_cta"))
     words = len(re.findall(r"\S+", full))
     wps = DEFAULT_WORDS_PER_SEC * (max(0.7, float(speed)) / 1.2)
-    # Account for hook flash (0.35s) + brief inter-segment pauses (~0.75s)
-    return round(words / wps + 1.1, 1)
+    # Account for hook flash (0.35s) + tight inter-segment pauses (~0.35s)
+    return round(words / wps + 0.7, 1)
 
 
 def _word_count(story: dict[str, Any]) -> int:
@@ -80,13 +80,16 @@ def validate_story(story: dict[str, Any], *, require_marvel: bool = True) -> dic
         if hook_words > 20:
             warnings.append(f"Hook is {hook_words} words (target <=18 words for punchy 1–2s opening).")
 
-    if cta and DANGLING_CTA_RE.search(cta):
-        warnings.append("CTA ends with a dangling '—because...' stub instead of a complete question/comment driver or true loop.")
+    if cta:
+        if DANGLING_CTA_RE.search(cta):
+            warnings.append("CTA ends with a dangling '—because...' stub; replace with a crisp Subscribe CTA.")
+        if "subscribe" not in cta.lower():
+            warnings.append("Ending CTA does not say 'subscribe' (channel requires a punchy Subscribe ending, no loop).")
 
-    if est_sec < 20.0:
-        warnings.append(f"Estimated duration {est_sec}s ({wc}w) is below 25–40s target.")
-    elif est_sec > 42.0:
-        warnings.append(f"Estimated duration {est_sec}s ({wc}w) exceeds 25–40s target (trim filler if possible).")
+    if est_sec < 18.0:
+        warnings.append(f"Estimated duration {est_sec}s ({wc}w) is below 20–30s target.")
+    elif est_sec > 32.0:
+        warnings.append(f"Estimated duration {est_sec}s ({wc}w) exceeds 20–30s target (trim filler for 90%+ retention).")
 
     canon_type = str(story.get("canon_type") or "").strip().lower()
     if not canon_type:

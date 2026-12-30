@@ -100,10 +100,10 @@ def _split_panel_shots(
     arrow: bool = False,
     flash_first: bool = False,
     shake_first: bool = False,
-    max_beat_sec: float = 2.4,
+    max_beat_sec: float = 1.25,
     focal_offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Slice a phase duration into fast 1.6-2.4s animated panel beats with varied focal crops."""
+    """Slice a phase duration into chopped, fast-paced 0.9-1.35s panel beats with dynamic zooms & crops."""
     n_beats = max(1, round(phase_dur / max_beat_sec))
     beat_dur = round(phase_dur / n_beats, 3)
     shots = []
@@ -119,8 +119,8 @@ def _split_panel_shots(
         shots.append({
             "panel": panel,
             "duration": dur,
-            "zoom_start": 1.00 if zoom_in else 1.07,
-            "zoom_end": 1.09 if zoom_in else 1.01,
+            "zoom_start": 1.00 if zoom_in else 1.11,
+            "zoom_end": 1.12 if zoom_in else 1.00,
             "pan_dir": pans[(i + focal_offset) % len(pans)],
             "focal_crop": focal,
             "border_rgb": border_rgb,
@@ -187,8 +187,11 @@ def run_comic_job(
     )
     theme = ultimate_comics_render.VISUAL_PRESETS.get(visual_preset, ultimate_comics_render.VISUAL_PRESETS["crimson_clash"])
     borders = theme["borders"]
-    bgm_mood = str(story.get("bgm_mood") or "comic_bgm")
-    bgm_path = sfx.get(bgm_mood) or sfx.get("comic_bgm") or sfx["tension_bed"]
+    bgm_mood = str(story.get("bgm_mood") or cfg.get("default_bgm_mood", "aura_bgm"))
+    bgm_path = sfx.get(bgm_mood) or sfx.get("aura_bgm") or sfx.get("comic_bgm") or sfx["tension_bed"]
+    tts_gain = 1.18
+    bgm_rel_ratio = float(story.get("bgm_relative_to_speech", cfg.get("default_bgm_relative_to_speech", 0.15)))
+    bgm_gain_15 = round(tts_gain * bgm_rel_ratio, 3)
 
     print("[2/8] Generating Kokoro narration & word timestamps...", flush=True)
     default_voice = cfg.get("default_voice", "af_heart")
@@ -202,8 +205,8 @@ def run_comic_job(
     karaoke_beats = []
     phase_bounds: dict[str, tuple[float, float]] = {}
 
-    # 0.00s - 0.35s is the high-impact shock flash cover; narration starts immediately at 0.25s
-    cur_t = 0.25
+    # 0.00s - 0.35s is the high-impact shock flash cover; narration starts immediately at 0.20s
+    cur_t = 0.20
     for seg_name in seg_order:
         text = sc[seg_name].strip()
         wav_path = work_dir / f"tts_{seg_name}.wav"
@@ -213,10 +216,10 @@ def run_comic_job(
         words = transcribe_words.align_script_words(text, raw_words, audio_dur=dur) if text else raw_words
         if not words:
             print(f"WARN: Whisper returned 0 caption words for segment '{seg_name}' ({dur}s).", file=sys.stderr, flush=True)
-        beats = transcribe_words.group_caption_beats(words, max_words=3, max_gap=0.45)
+        beats = transcribe_words.group_caption_beats(words, max_words=3, max_gap=0.40)
 
         seg_start = round(cur_t, 3)
-        tts_tracks.append({"path": str(wav_path), "at": seg_start, "gain": 1.18})
+        tts_tracks.append({"path": str(wav_path), "at": seg_start, "gain": tts_gain})
 
         for b in beats:
             shifted_words = [
@@ -229,12 +232,13 @@ def run_comic_job(
             ]
             karaoke_beats.append({"words": shifted_words, "y": 1395, "font_size": 84})
 
-        pause = 0.20 if seg_name in ("hook", "backstory") else 0.12
+        # Ultra-tight pauses for zero dead air & 20-30s high-retention pacing
+        pause = 0.08 if seg_name in ("hook", "backstory") else 0.06
         seg_end = round(seg_start + dur + pause, 3)
         phase_bounds[seg_name] = (seg_start, seg_end)
         cur_t = seg_end
 
-    total_dur = round(cur_t + 0.15, 3)
+    total_dur = round(cur_t + 0.12, 3)
 
     print(f"[3/8] Building high-retention storyboard (preset={visual_preset}, bgm={bgm_mood})...", flush=True)
     hook_s, hook_e = phase_bounds["hook"]
@@ -294,11 +298,11 @@ def run_comic_job(
     shots.extend(
         _split_panel_shots(
             [panel_data["hook_panel"]],
-            max(0.8, hook_e - 0.35),
+            max(0.7, hook_e - 0.35),
             border_rgb=borders[0],
             redact=redact_hook,
             arrow=False,
-            max_beat_sec=2.1,
+            max_beat_sec=1.15,
             focal_offset=1,
         )
     )
@@ -306,41 +310,43 @@ def run_comic_job(
     # Backstory phase (hook_e .. back_e)
     back_shots = _split_panel_shots(
         panel_data["backstory_panels"],
-        max(1.2, back_e - hook_e),
+        max(1.0, back_e - hook_e),
         border_rgb=borders[1],
         redact=False,
-        flash_first=False,
-        max_beat_sec=2.0,
+        flash_first=True,
+        max_beat_sec=1.15,
         focal_offset=0,
     )
     shots.extend(back_shots)
 
-    # Climax shock reveal phase (back_e .. clim_e) -> ends on uncensored hook_panel
-    climax_seq = panel_data["climax_panels"]
+    # Climax shock reveal phase (back_e .. clim_e)
+    climax_seq = list(panel_data["climax_panels"])
     if panel_data["hook_panel"] not in climax_seq:
         climax_seq = climax_seq + [panel_data["hook_panel"]]
     clim_shots = _split_panel_shots(
         climax_seq,
-        max(1.2, clim_e - back_e),
+        max(1.0, clim_e - back_e),
         border_rgb=borders[2],
         redact=False,
         flash_first=True,
         shake_first=True,
-        max_beat_sec=1.9,
+        max_beat_sec=1.05,
         focal_offset=2,
     )
     shots.extend(clim_shots)
 
-    # Engagement CTA + Loop tail (clim_e .. total_dur)
-    loop_dur = max(0.8, round(total_dur - clim_e, 3))
+    # Subscribe outro phase (clim_e .. total_dur) — NO loop back to hook opening
+    outro_panels = climax_seq[-1:] if climax_seq else [panel_data["hook_panel"]]
+    outro_dur = max(0.8, round(total_dur - clim_e, 3))
     shots.extend(
         _split_panel_shots(
-            [panel_data["hook_panel"]],
-            loop_dur,
+            outro_panels,
+            outro_dur,
             border_rgb=borders[3],
             redact=False,
-            max_beat_sec=2.6,
-            focal_offset=0,
+            flash_first=True,
+            max_beat_sec=1.35,
+            focal_offset=3,
         )
     )
 
@@ -348,23 +354,23 @@ def run_comic_job(
     sfx_events = [
         {"path": sfx["impact_hit"], "at": 0.0, "gain": 0.88},
         {"path": sfx["glitch_sting"], "at": 0.08, "gain": 0.55},
-        {"path": sfx["whoosh"], "at": max(0.0, hook_e - 0.12), "gain": 0.72},
-        {"path": sfx["riser"], "at": max(0.0, back_e - 1.15), "gain": 0.68},
+        {"path": sfx["whoosh"], "at": max(0.0, hook_e - 0.10), "gain": 0.72},
+        {"path": sfx["riser"], "at": max(0.0, back_e - 0.95), "gain": 0.68},
         {"path": sfx["impact_hit"], "at": back_e, "gain": 0.90},
-        {"path": sfx["boom"], "at": round(back_e + 0.05, 3), "gain": 0.85},
-        {"path": sfx["pop"], "at": clim_e, "gain": 0.75},
+        {"path": sfx["boom"], "at": round(back_e + 0.04, 3), "gain": 0.85},
+        {"path": sfx["pop"], "at": clim_e, "gain": 0.78},
     ]
     t_acc = 0.0
     for idx, sh in enumerate(shots):
-        if hook_e < t_acc < back_e - 0.5 and idx > 2:
-            sfx_events.append({"path": sfx["page_turn"], "at": round(t_acc, 3), "gain": 0.45})
+        if hook_e < t_acc < back_e - 0.4 and idx > 2:
+            sfx_events.append({"path": sfx["page_turn"], "at": round(t_acc, 3), "gain": 0.42})
         t_acc += sh["duration"]
 
     phases = [
         {"label": str(story.get("phase_hook_label") or "THE SHOCKING MOMENT"), "start": 0.0, "end": hook_e, "rgb": borders[0]},
         {"label": str(story.get("phase_back_label") or "THE BACKSTORY"), "start": hook_e, "end": back_e, "rgb": borders[1]},
         {"label": story.get("shock_tag", "*FULL REVEAL*").strip("*"), "start": back_e, "end": clim_e, "rgb": borders[2]},
-        {"label": str(story.get("phase_cta_label") or "DROP YOUR TAKE BELOW"), "start": clim_e, "end": total_dur, "rgb": borders[3]},
+        {"label": str(story.get("phase_cta_label") or "SUBSCRIBE FOR MORE"), "start": clim_e, "end": total_dur, "rgb": borders[3]},
     ]
 
     storyboard = {
@@ -382,16 +388,20 @@ def run_comic_job(
         "hook_banner_overlay": {
             "text": pkg["opening_text"],
             "start": 0.35 if (cover_art is not None and cover_style == "full_bleed") else 0.0,
-            "end": min(hook_e, 3.0),
+            "end": min(hook_e, 2.5),
         },
-        "cta_banner_text": str(story.get("cta_banner_text") or "DROP YOUR TAKE IN THE COMMENTS"),
+        "cta_banner_text": str(
+            story.get("cta_banner_text")
+            or cfg.get("default_cta_banner_text")
+            or "SUBSCRIBE FOR DAILY MARVEL LORE"
+        ),
         "karaoke_beats": karaoke_beats,
         "tts_tracks": tts_tracks,
         "sfx_events": sfx_events,
         "music": {
             "path": bgm_path,
-            "gain": float(story.get("bgm_gain", cfg.get("default_bgm_gain", 0.40))),
-            "duck_gain": float(story.get("bgm_duck_gain", cfg.get("default_bgm_duck_gain", 0.20))),
+            "gain": float(story.get("bgm_gain", bgm_gain_15)),
+            "duck_gain": float(story.get("bgm_duck_gain", bgm_gain_15)),
         },
     }
 
